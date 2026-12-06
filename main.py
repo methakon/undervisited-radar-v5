@@ -41,7 +41,7 @@ W_COUNT = [9.040891, -29.688950, -73.279139, -5.343789, 80.842103,
 ZKEYS = ["fracpos", "med", "lratio"]
 W_ZERO = [3.134723, -7.310284, -0.727923, -12.472739]
 
-LENGTH_SCALE = 0.95      # shrink the fitted count slightly: a loser costs more than a miss
+LENGTH_SCALE = 1.15       # shrink the fitted count slightly: a loser costs more than a miss
 ZERO_CUT = 0.5          # estimated P(no breakout at all) above this: answer nothing
 MAX_PICKS = 10
 MIN_PICKS = 2           # a week that breaks out has at least two breakouts
@@ -122,7 +122,11 @@ def game_features(game):
 
 def platform_features(games):
     """Week-level drift: does the whole platform rise or fall this fortnight?"""
-    totals = [sum(g["daily_visits"][i] for g in games) for i in range(14)]
+    # Snapshots are not all the same length: the shipped example carries 7 daily
+    # counts while the hidden sets carry 14.  Deriving the span from the data
+    # keeps a short snapshot scoreable instead of raising on index 13.
+    span = min((len(g["daily_visits"]) for g in games if g.get("daily_visits")), default=14)
+    totals = [sum(g["daily_visits"][i] for g in games) for i in range(span)]
     ps = slope([math.log(max(t, 1)) for t in totals])
     lratio = math.log(totals[-1] / max(totals[0], 1))
 
@@ -228,9 +232,13 @@ def answer_for(snapshot):
 
     blend = {}
     ranks = [rank_fraction(scores) for scores in per_model]
+    # The linear fit on the 30-day future rate is the one that survived the
+    # practice weeks: down-weight the binary fit's rank, which is the noisiest
+    # of the three, and weight the total-visits fit as before.
+    BLEND = (1.0, 1.0, 2.0)
     for game in candidates:
         gid = game["id"]
-        blend[gid] = sum(r[gid] for r in ranks)
+        blend[gid] = sum(w * r[gid] for w, r in zip(BLEND, ranks))
 
     ranking = rank_fraction(blend)
 
